@@ -1,67 +1,72 @@
 // app/routes/app.dashboard.jsx
 import { json } from "@remix-run/node";
-import { useLoaderData } from "@remix-run/react";
+import { useLoaderData } from "react-router";
 import { authenticate } from "../shopify.server";
-import DashboardTabs from "../components/DashboardTabs";
+import { useState } from 'react';
 
 export const loader = async ({ request }) => {
   const { admin, session } = await authenticate.admin(request);
   
-  // Fetch orders from Shopify
-  const ordersResponse = await admin.graphql(`
-    {
-      orders(first: 250, query: "created_at:>2024-01-01") {
-        edges {
-          node {
-            id
-            name
-            createdAt
-            totalPriceSet {
-              shopMoney {
-                amount
-              }
-            }
-            refunds {
-              totalRefundedSet {
+  try {
+    // Fetch orders from Shopify
+    const ordersResponse = await admin.graphql(`
+      {
+        orders(first: 250, query: "created_at:>2024-01-01") {
+          edges {
+            node {
+              id
+              name
+              createdAt
+              totalPriceSet {
                 shopMoney {
                   amount
                 }
               }
-            }
-            lineItems(first: 50) {
-              edges {
-                node {
-                  name
-                  quantity
-                  originalUnitPriceSet {
-                    shopMoney {
-                      amount
+              refunds {
+                totalRefundedSet {
+                  shopMoney {
+                    amount
+                  }
+                }
+              }
+              lineItems(first: 50) {
+                edges {
+                  node {
+                    name
+                    quantity
+                    originalUnitPriceSet {
+                      shopMoney {
+                        amount
+                      }
                     }
                   }
                 }
               }
-            }
-            customer {
-              id
-            }
-            channelInformation {
-              channelDefinition {
-                channelName
+              customer {
+                id
+              }
+              channelInformation {
+                channelDefinition {
+                  channelName
+                }
               }
             }
           }
         }
       }
-    }
-  `);
+    `);
 
-  const ordersData = await ordersResponse.json();
-  const orders = ordersData.data.orders.edges.map(edge => edge.node);
+    const ordersData = await ordersResponse.json();
+    const orders = ordersData.data.orders.edges.map(edge => edge.node);
 
-  // Calculate metrics
-  const metrics = calculateMetrics(orders);
+    // Calculate metrics
+    const metrics = calculateMetrics(orders);
 
-  return json(metrics);
+    return json({ success: true, ...metrics });
+  } catch (error) {
+    console.error('Error fetching data:', error);
+    return json({ success: false, error: error.message });
+  }
 };
 
 function calculateMetrics(orders) {
@@ -76,8 +81,7 @@ function calculateMetrics(orders) {
       sum + parseFloat(r.totalRefundedSet.shopMoney.amount), 0);
     
     const netRevenue = revenue - refunded;
-    // Estimate profit at 40% margin (you'll refine this later)
-    const estimatedProfit = netRevenue * 0.4;
+    const estimatedProfit = netRevenue * 0.4; // 40% margin estimate
     
     totalRevenue += netRevenue;
     totalProfit += estimatedProfit;
@@ -151,6 +155,197 @@ function calculateMetrics(orders) {
 
 export default function Dashboard() {
   const data = useLoaderData();
-  
-  return <DashboardTabs data={data} />;
+  const [selectedTab, setSelectedTab] = useState('overview');
+
+  if (!data.success) {
+    return (
+      <s-page heading="Error">
+        <s-section>
+          <s-paragraph>Error loading data: {data.error}</s-paragraph>
+        </s-section>
+      </s-page>
+    );
+  }
+
+  return (
+    <s-page heading="Store Analytics">
+      {/* Tab Navigation */}
+      <s-stack direction="inline" gap="base" style={{ marginBottom: '1.5rem' }}>
+        <s-button 
+          variant={selectedTab === 'overview' ? 'primary' : 'secondary'}
+          onClick={() => setSelectedTab('overview')}
+        >
+          Overview
+        </s-button>
+        <s-button 
+          variant={selectedTab === 'products' ? 'primary' : 'secondary'}
+          onClick={() => setSelectedTab('products')}
+        >
+          Products
+        </s-button>
+        <s-button 
+          variant={selectedTab === 'marketing' ? 'primary' : 'secondary'}
+          onClick={() => setSelectedTab('marketing')}
+        >
+          Marketing
+        </s-button>
+      </s-stack>
+
+      {/* Tab Content */}
+      {selectedTab === 'overview' && <OverviewTab data={data} />}
+      {selectedTab === 'products' && <ProductsTab products={data.products} />}
+      {selectedTab === 'marketing' && <MarketingTab channels={data.channels} />}
+    </s-page>
+  );
+}
+
+function OverviewTab({ data }) {
+  return (
+    <>
+      {/* Metric Cards */}
+      <s-section>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '1rem', marginBottom: '1.5rem' }}>
+          <s-box padding="base" borderWidth="base" borderRadius="base" background="surface">
+            <s-stack direction="block" gap="tight">
+              <s-text variant="bodySm" tone="subdued">Total Revenue</s-text>
+              <s-text variant="heading2xl">${parseFloat(data.totalRevenue).toLocaleString()}</s-text>
+              <s-badge tone="success">Past 250 orders</s-badge>
+            </s-stack>
+          </s-box>
+
+          <s-box padding="base" borderWidth="base" borderRadius="base" background="surface">
+            <s-stack direction="block" gap="tight">
+              <s-text variant="bodySm" tone="subdued">Estimated Profit</s-text>
+              <s-text variant="heading2xl">${parseFloat(data.totalProfit).toLocaleString()}</s-text>
+              <s-badge tone="success">40% margin estimate</s-badge>
+            </s-stack>
+          </s-box>
+
+          <s-box padding="base" borderWidth="base" borderRadius="base" background="surface">
+            <s-stack direction="block" gap="tight">
+              <s-text variant="bodySm" tone="subdued">Profit Margin</s-text>
+              <s-text variant="heading2xl">{data.profitMargin}%</s-text>
+              <s-badge tone="info">{data.totalOrders} orders analyzed</s-badge>
+            </s-stack>
+          </s-box>
+        </div>
+      </s-section>
+
+      {/* Top Products Table */}
+      <s-section heading="Top 10 Products by Profit">
+        <s-box padding="base" borderWidth="base" borderRadius="base" background="surface">
+          <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+            <thead>
+              <tr style={{ borderBottom: '1px solid #e5e5e5' }}>
+                <th style={{ padding: '0.75rem', textAlign: 'left' }}>Product</th>
+                <th style={{ padding: '0.75rem', textAlign: 'right' }}>Revenue</th>
+                <th style={{ padding: '0.75rem', textAlign: 'right' }}>Profit</th>
+                <th style={{ padding: '0.75rem', textAlign: 'right' }}>Margin</th>
+              </tr>
+            </thead>
+            <tbody>
+              {data.products.slice(0, 10).map((p, idx) => (
+                <tr key={idx} style={{ borderBottom: '1px solid #f5f5f5' }}>
+                  <td style={{ padding: '0.75rem' }}>{p.name.length > 50 ? p.name.substring(0, 50) + '...' : p.name}</td>
+                  <td style={{ padding: '0.75rem', textAlign: 'right' }}>${parseFloat(p.revenue).toFixed(2)}</td>
+                  <td style={{ padding: '0.75rem', textAlign: 'right', color: '#008060' }}>${parseFloat(p.profit).toFixed(2)}</td>
+                  <td style={{ padding: '0.75rem', textAlign: 'right' }}>{p.margin}%</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </s-box>
+      </s-section>
+
+      {/* Channels Table */}
+      <s-section heading="Revenue by Channel">
+        <s-box padding="base" borderWidth="base" borderRadius="base" background="surface">
+          <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+            <thead>
+              <tr style={{ borderBottom: '1px solid #e5e5e5' }}>
+                <th style={{ padding: '0.75rem', textAlign: 'left' }}>Channel</th>
+                <th style={{ padding: '0.75rem', textAlign: 'right' }}>Revenue</th>
+                <th style={{ padding: '0.75rem', textAlign: 'right' }}>Orders</th>
+              </tr>
+            </thead>
+            <tbody>
+              {data.channels.map((c, idx) => (
+                <tr key={idx} style={{ borderBottom: '1px solid #f5f5f5' }}>
+                  <td style={{ padding: '0.75rem' }}>{c.channel}</td>
+                  <td style={{ padding: '0.75rem', textAlign: 'right' }}>${parseFloat(c.revenue).toFixed(2)}</td>
+                  <td style={{ padding: '0.75rem', textAlign: 'right' }}>{c.orders}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </s-box>
+      </s-section>
+    </>
+  );
+}
+
+function ProductsTab({ products }) {
+  return (
+    <s-section heading="Product Performance">
+      <s-paragraph tone="subdued">True profitability after returns and estimated costs (40% margin)</s-paragraph>
+      <s-box padding="base" borderWidth="base" borderRadius="base" background="surface" style={{ marginTop: '1rem' }}>
+        <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+          <thead>
+            <tr style={{ borderBottom: '1px solid #e5e5e5' }}>
+              <th style={{ padding: '0.75rem', textAlign: 'left' }}>Product</th>
+              <th style={{ padding: '0.75rem', textAlign: 'right' }}>Revenue</th>
+              <th style={{ padding: '0.75rem', textAlign: 'right' }}>Profit</th>
+              <th style={{ padding: '0.75rem', textAlign: 'right' }}>Margin</th>
+              <th style={{ padding: '0.75rem', textAlign: 'right' }}>Qty Sold</th>
+              <th style={{ padding: '0.75rem', textAlign: 'right' }}>Avg Order</th>
+            </tr>
+          </thead>
+          <tbody>
+            {products.map((p, idx) => (
+              <tr key={idx} style={{ borderBottom: '1px solid #f5f5f5' }}>
+                <td style={{ padding: '0.75rem' }}>{p.name.length > 40 ? p.name.substring(0, 40) + '...' : p.name}</td>
+                <td style={{ padding: '0.75rem', textAlign: 'right' }}>${parseFloat(p.revenue).toFixed(2)}</td>
+                <td style={{ padding: '0.75rem', textAlign: 'right', color: '#008060' }}>${parseFloat(p.profit).toFixed(2)}</td>
+                <td style={{ padding: '0.75rem', textAlign: 'right' }}>{p.margin}%</td>
+                <td style={{ padding: '0.75rem', textAlign: 'right' }}>{p.quantity}</td>
+                <td style={{ padding: '0.75rem', textAlign: 'right' }}>${p.avgOrderValue}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </s-box>
+    </s-section>
+  );
+}
+
+function MarketingTab({ channels }) {
+  return (
+    <s-section heading="Marketing Channel Performance">
+      <s-paragraph tone="subdued">Revenue and customer acquisition by channel</s-paragraph>
+      <s-box padding="base" borderWidth="base" borderRadius="base" background="surface" style={{ marginTop: '1rem' }}>
+        <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+          <thead>
+            <tr style={{ borderBottom: '1px solid #e5e5e5' }}>
+              <th style={{ padding: '0.75rem', textAlign: 'left' }}>Channel</th>
+              <th style={{ padding: '0.75rem', textAlign: 'right' }}>Revenue</th>
+              <th style={{ padding: '0.75rem', textAlign: 'right' }}>Orders</th>
+              <th style={{ padding: '0.75rem', textAlign: 'right' }}>Unique Customers</th>
+              <th style={{ padding: '0.75rem', textAlign: 'right' }}>Avg Order Value</th>
+            </tr>
+          </thead>
+          <tbody>
+            {channels.map((c, idx) => (
+              <tr key={idx} style={{ borderBottom: '1px solid #f5f5f5' }}>
+                <td style={{ padding: '0.75rem' }}>{c.channel}</td>
+                <td style={{ padding: '0.75rem', textAlign: 'right' }}>${parseFloat(c.revenue).toFixed(2)}</td>
+                <td style={{ padding: '0.75rem', textAlign: 'right' }}>{c.orders}</td>
+                <td style={{ padding: '0.75rem', textAlign: 'right' }}>{c.customers}</td>
+                <td style={{ padding: '0.75rem', textAlign: 'right' }}>${c.avgOrderValue}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </s-box>
+    </s-section>
+  );
 }

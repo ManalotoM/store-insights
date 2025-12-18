@@ -1,5 +1,5 @@
 import { useEffect } from "react";
-import { useFetcher } from "react-router";
+import { useFetcher, Link } from "react-router";
 import { useAppBridge } from "@shopify/app-bridge-react";
 import { boundary } from "@shopify/shopify-app-react-router/server";
 import { authenticate } from "../shopify.server";
@@ -90,12 +90,33 @@ export default function Index() {
   const generateProduct = () => fetcher.submit({}, { method: "POST" });
 
   return (
-    <s-page heading="Shopify app template">
-      <s-button slot="primary-action" onClick={generateProduct}>
-        Generate a product
-      </s-button>
+    <s-page heading="Store Insights">
+      {/* ADDED: Dashboard Link */}
+      <Link to="/app/dashboard" style={{ textDecoration: 'none' }}>
+        <s-button slot="primary-action" variant="primary">
+          View Analytics Dashboard
+        </s-button>
+      </Link>
 
-      <s-section heading="Congrats on creating a new Shopify app 🎉">
+      {/* ADDED: Quick intro section */}
+      <s-section heading="Welcome to Store Insights 🎉">
+        <s-paragraph>
+          Your analytics dashboard shows real profitability data from your store:
+        </s-paragraph>
+        <s-unordered-list>
+          <s-list-item>True profit per product (after returns & costs)</s-list-item>
+          <s-list-item>Revenue breakdown by sales channel</s-list-item>
+          <s-list-item>Product performance metrics</s-list-item>
+        </s-unordered-list>
+        <s-stack direction="inline" gap="base" style={{ marginTop: '1rem' }}>
+          <Link to="/app/dashboard">
+            <s-button variant="primary">View Dashboard</s-button>
+          </Link>
+        </s-stack>
+      </s-section>
+
+      {/* ORIGINAL: Keep your existing demo sections below */}
+      <s-section heading="App Template Demo">
         <s-paragraph>
           This embedded app template uses{" "}
           <s-link
@@ -116,6 +137,7 @@ export default function Index() {
           mutation demo, to provide a starting point for app development.
         </s-paragraph>
       </s-section>
+      
       <s-section heading="Get started with products">
         <s-paragraph>
           Generate a product with GraphQL and get the JSON output for that
@@ -206,14 +228,15 @@ export default function Index() {
         </s-paragraph>
         <s-paragraph>
           <s-text>Database: </s-text>
-          <s-link href="https://www.prisma.io/" target="_blank">
-            Prisma
-          </s-link>
+          <s-text>Supabase (updated from Prisma)</s-text>
         </s-paragraph>
       </s-section>
 
       <s-section slot="aside" heading="Next steps">
         <s-unordered-list>
+          <s-list-item>
+            <Link to="/app/dashboard">View your analytics dashboard</Link>
+          </s-list-item>
           <s-list-item>
             Build an{" "}
             <s-link
