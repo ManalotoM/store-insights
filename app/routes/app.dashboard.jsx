@@ -7,8 +7,13 @@ import { useState } from 'react';
 export const loader = async ({ request }) => {
   const { admin, session } = await authenticate.admin(request);
   
+  // Get the current shop from session
+  const shop = session.shop;
+  
+  console.log('📊 Loading analytics for shop:', shop); // Helpful for debugging
+  
   try {
-    // Fetch orders from Shopify
+    // Fetch orders from Shopify for THIS specific shop
     const ordersResponse = await admin.graphql(`
       {
         orders(first: 250, query: "created_at:>2024-01-01") {
@@ -57,15 +62,36 @@ export const loader = async ({ request }) => {
     `);
 
     const ordersData = await ordersResponse.json();
-    const orders = ordersData.data.orders.edges.map(edge => edge.node);
+    
+    // Check for GraphQL errors
+    if (ordersData.errors) {
+      console.error('❌ GraphQL errors:', ordersData.errors);
+      return json({ 
+        success: false, 
+        error: 'Failed to fetch orders from Shopify',
+        shop 
+      });
+    }
+    
+    const orders = ordersData.data?.orders?.edges?.map(edge => edge.node) || [];
+    
+    console.log(`✅ Fetched ${orders.length} orders for ${shop}`);
 
     // Calculate metrics
     const metrics = calculateMetrics(orders);
 
-    return json({ success: true, ...metrics });
+    return json({ 
+      success: true, 
+      shop, // Include shop name in response
+      ...metrics 
+    });
   } catch (error) {
-    console.error('Error fetching data:', error);
-    return json({ success: false, error: error.message });
+    console.error('❌ Error fetching data:', error);
+    return json({ 
+      success: false, 
+      error: error.message,
+      shop 
+    });
   }
 };
 
@@ -146,7 +172,7 @@ function calculateMetrics(orders) {
   return {
     totalRevenue: totalRevenue.toFixed(2),
     totalProfit: totalProfit.toFixed(2),
-    profitMargin: ((totalProfit / totalRevenue) * 100).toFixed(1),
+    profitMargin: totalRevenue > 0 ? ((totalProfit / totalRevenue) * 100).toFixed(1) : '0',
     totalOrders: orders.length,
     products,
     channels
@@ -162,6 +188,7 @@ export default function Dashboard() {
       <s-page heading="Error">
         <s-section>
           <s-paragraph>Error loading data: {data.error}</s-paragraph>
+          {data.shop && <s-paragraph tone="subdued">Shop: {data.shop}</s-paragraph>}
         </s-section>
       </s-page>
     );
@@ -169,6 +196,13 @@ export default function Dashboard() {
 
   return (
     <s-page heading="Store Analytics">
+      {/* Show shop name in header for debugging */}
+      {data.shop && (
+        <div style={{ marginBottom: '1rem' }}>
+          <s-badge tone="info">{data.shop}</s-badge>
+        </div>
+      )}
+      
       {/* Tab Navigation */}
       <s-stack direction="inline" gap="base" style={{ marginBottom: '1.5rem' }}>
         <s-button 
